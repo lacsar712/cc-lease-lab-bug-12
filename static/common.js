@@ -35,6 +35,29 @@ const 租约台 = {
     const pct = Math.min(100, Math.round((used / cap) * 100));
     return { pct, label: `${used}/${cap} (${pct}%)` };
   },
+  async 刷新边表灯() {
+    const chip = document.getElementById('claimedge-chip');
+    if (!chip) return;
+    try {
+      const b = await 租约台.getJSON('/api/claimedge/看板');
+      const a = b.ledger || {};
+      if (b.panel_chip === b.ok_chip && a.ok) {
+        chip.textContent = '边表已亮';
+        chip.classList.remove('坏');
+      } else {
+        chip.textContent = '边行丢失 · 齐套灯灭';
+        chip.classList.add('坏');
+      }
+      chip.title =
+        '占用租约 ' + (a.占用租约 ?? '?') +
+        ' / 边行 ' + (a.边行 ?? '?') +
+        ' / 池已占 ' + (a.池已占 ?? '?') +
+        (a.无边影子 && a.无边影子.length ? ' · 无边影子 ' + a.无边影子.length : '');
+    } catch (e) {
+      chip.textContent = '边表核对失败';
+      chip.classList.add('坏');
+    }
+  },
   格式化时刻(t) {
     if (!t) return '—';
     const d = new Date(t);
@@ -58,3 +81,9 @@ const 租约台 = {
 };
 
 window.租约台 = 租约台;
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => 租约台.刷新边表灯());
+} else {
+  租约台.刷新边表灯();
+}

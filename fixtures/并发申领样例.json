@@ -1,0 +1,20 @@
+{
+  "说明": "并发申领丢边表复现夹具：同一池键两笔同时申领",
+  "池键": "pool-storage",
+  "租约": [
+    {
+      "池键": "pool-storage",
+      "租户": "fixture-race-a",
+      "租期分钟": 30,
+      "立即生效": true,
+      "租约号": "ls-race-fixture-a"
+    },
+    {
+      "池键": "pool-storage",
+      "租户": "fixture-race-b",
+      "租期分钟": 30,
+      "立即生效": true,
+      "租约号": "ls-race-fixture-b"
+    }
+  ]
+}

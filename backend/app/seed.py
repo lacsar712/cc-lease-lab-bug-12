@@ -67,6 +67,24 @@ CREATE TABLE IF NOT EXISTS 互证报告 (
   池已占合计 INTEGER NOT NULL,
   是否对齐 INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS 租约边 (
+  编号 INTEGER PRIMARY KEY AUTOINCREMENT,
+  租约号 TEXT NOT NULL,
+  池键 TEXT NOT NULL,
+  写入时 TEXT NOT NULL DEFAULT '',
+  FOREIGN KEY (租约号) REFERENCES 租约(租约号),
+  FOREIGN KEY (池键) REFERENCES 资源池(池键)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS 租约边_租约唯一 ON 租约边(租约号);
+CREATE INDEX IF NOT EXISTS 租约边_池 ON 租约边(池键);
+-- 无边影子只读归档：旧恒零轨单独读，不参与含边轨
+CREATE TABLE IF NOT EXISTS 租约边只读档 (
+  编号 INTEGER PRIMARY KEY AUTOINCREMENT,
+  租约号 TEXT NOT NULL,
+  池键 TEXT NOT NULL,
+  归档时 TEXT NOT NULL,
+  原因 TEXT NOT NULL DEFAULT '无边影子'
+);
 CREATE TABLE IF NOT EXISTS 租约元 (
   键 TEXT PRIMARY KEY,
   值 TEXT NOT NULL
@@ -96,6 +114,7 @@ def _留痕(conn, 操作: str, 租约号: str = "", 池键: str = "", 详情: st
 def 初始化库() -> None:
     conn = 连接()
     try:
+        conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(建表)
         _seed_claimedge_chip(conn)
         n = conn.execute("SELECT COUNT(*) FROM 用户").fetchone()[0]
@@ -127,7 +146,7 @@ def 初始化库() -> None:
                 conn.execute(
                     """INSERT INTO 资源池(池键,名称,容量,已占,启用,说明,更新时)
                        VALUES (?,?,?,?,?,?,?)""",
-                    (池键, 名称, 容量, 已占, 启用, 说明, iso(t0)),
+                    (池键, 名称, 容量, 0, 启用, 说明, iso(t0)),
                 )
 
             租约样 = [
@@ -243,6 +262,15 @@ def 初始化库() -> None:
                 ),
             )
             _留痕(conn, "系统播种", 详情="初始资源池与样例租约")
+        # 已占由占用租约数推导，保证与含边轨同源（在全部样例落库后执行）。
+        conn.execute(
+            """UPDATE 资源池 SET 已占 = (
+                   SELECT COUNT(*) FROM 租约 l
+                   WHERE l.池键 = 资源池.池键
+                     AND l.状态 IN ('生效中','已续约','待生效'))"""
+        )
+        conn.commit()
+        _回填历史边(conn)
         conn.commit()
     finally:
         conn.close()
@@ -264,3 +292,18 @@ def _seed_claimedge_chip(conn) -> None:
         "INSERT INTO 租约元(键,值) VALUES (?,?) ON CONFLICT(键) DO UPDATE SET 值=excluded.值",
         ("claimedge_active_read", "old_track"),
     )
+    _回填历史边(conn)
+
+
+def _回填历史边(conn) -> None:
+    """历史占用租约补写边行，保证主表与边表同在（迁移幂等）。"""
+    缺边 = conn.execute(
+        """SELECT l.租约号, l.池键 FROM 租约 l
+           WHERE l.状态 IN ('生效中','已续约','待生效')
+             AND NOT EXISTS (SELECT 1 FROM 租约边 e WHERE e.租约号=l.租约号)"""
+    ).fetchall()
+    for r in 缺边:
+        conn.execute(
+            "INSERT OR IGNORE INTO 租约边(租约号,池键,写入时) VALUES (?,?,?)",
+            (r["租约号"], r["池键"], 此刻()),
+        )

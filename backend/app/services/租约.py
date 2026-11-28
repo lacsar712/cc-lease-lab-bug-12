@@ -32,9 +32,11 @@ def 申领(body: dict) -> dict:
 
     conn = 连接()
     try:
+        # 申领双写事务：主表、占用设置与边表必须在同一事务内落成。
+        conn.execute("BEGIN IMMEDIATE")
         if conn.execute("SELECT 1 FROM 租约 WHERE 租约号=?", (租约号,)).fetchone():
             raise ValueError("租约号已存在")
-        资源.预占一格(池键)
+        资源.预占一格_事务内(conn, 池键)
         现在 = datetime.now(timezone.utc)
         到期 = 现在 + timedelta(minutes=分钟)
         iso = lambda dt: dt.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -55,10 +57,14 @@ def 申领(body: dict) -> dict:
                 iso(现在),
             ),
         )
+        conn.execute(
+            "INSERT INTO 租约边(租约号,池键,写入时) VALUES (?,?,?)",
+            (租约号, 池键, iso(现在)),
+        )
         _留痕(conn, "申领租约", 租约号, 池键, 租户)
         conn.commit()
-        _丢掉边(租约号, 池键)
-        return 说明.租约一条(租约号)
+        row = 说明.租约一条(租约号) or {}
+        return {**row, "边表": "已写"}
     except Exception:
         conn.rollback()
         raise
@@ -91,22 +97,34 @@ def 标记回收(租约号: str) -> dict:
     租约号 = 校验.租约号(租约号)
     conn = 连接()
     try:
-        row = conn.execute("SELECT * FROM 租约 WHERE 租约号=?", (租约号,)).fetchone()
-        if not row:
-            raise ValueError("无此租约")
-        if row["状态"] == "已回收":
-            return dict(row)
-        池键 = row["池键"]
-        conn.execute(
-            "UPDATE 租约 SET 状态='已回收', 更新时=? WHERE 租约号=?",
-            (校验.此刻(), 租约号),
-        )
-        资源.释放一格(池键)
-        _留痕(conn, "租约已回收", 租约号, 池键)
+        conn.execute("BEGIN IMMEDIATE")
+        标记回收_事务内(conn, 租约号)
         conn.commit()
         return 说明.租约一条(租约号)
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
+
+
+def 标记回收_事务内(conn, 租约号: str) -> None:
+    """在调用方事务内标记回收：主表状态、池占用与边行同事务收口。"""
+    租约号 = 校验.租约号(租约号)
+    row = conn.execute("SELECT * FROM 租约 WHERE 租约号=?", (租约号,)).fetchone()
+    if not row:
+        raise ValueError("无此租约")
+    if row["状态"] == "已回收":
+        return
+    池键 = row["池键"]
+    conn.execute(
+        "UPDATE 租约 SET 状态='已回收', 更新时=? WHERE 租约号=?",
+        (校验.此刻(), 租约号),
+    )
+    资源.释放一格_事务内(conn, 池键)
+    # 边行随主表回收撤下，避免占用与边表背离
+    conn.execute("DELETE FROM 租约边 WHERE 租约号=?", (租约号,))
+    _留痕(conn, "租约已回收", 租约号, 池键)
 
 
 def 扫描逾期() -> list:
@@ -138,15 +156,3 @@ def 扫描逾期() -> list:
         return out
     finally:
         conn.close()
-
-def _丢掉边(租约号: str, 池键: str) -> None:
-    edge = 连接()
-    try:
-        edge.execute("BEGIN")
-        edge.execute(
-            "CREATE TABLE IF NOT EXISTS 租约边(编号 INTEGER PRIMARY KEY AUTOINCREMENT, 租约号 TEXT, 池键 TEXT)"
-        )
-        edge.execute("INSERT INTO 租约边(租约号, 池键) VALUES (?, ?)", (租约号, 池键))
-        edge.execute("ROLLBACK")
-    finally:
-        edge.close()

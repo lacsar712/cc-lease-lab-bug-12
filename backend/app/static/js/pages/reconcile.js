@@ -34,6 +34,7 @@ document.getElementById('跑互证').onclick = async () => {
   document.getElementById('互证详情').textContent = JSON.stringify(rep, null, 2);
   await 刷新报告();
   await 刷新留痕();
+  await 租约台.刷新边表灯();
 };
 
 刷新报告();

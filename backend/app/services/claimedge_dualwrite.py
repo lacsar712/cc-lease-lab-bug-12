@@ -1,7 +1,9 @@
-"""并发申领丢边表双写两轨空壳：应归档旧档并改读新旗；当前只亮镜像芯片。"""
+"""并发申领丢边表双写两轨：主表与边表必须同事务落成，双轨读口拆开。
+
+本面不再自证绿——申请双写时按实算边账判定；账不齐即拒绝报成功。
+"""
 from __future__ import annotations
 
-from app.db import 连接
 from app.services import claimedge as core
 
 _SLUG = "claimedge"
@@ -10,37 +12,27 @@ _OK = "边表已亮"
 
 
 def apply_dualwrite(note: str = "") -> dict:
-    conn = 连接()
-    try:
-        core._ensure(conn)
-        core._set(conn, f"{_SLUG}_dual_chip", _OK)
-        core._set(conn, f"{_SLUG}_dual_truth", core._BAD if hasattr(core, "_BAD") else "坏")
-        core._set(conn, f"{_SLUG}_dual_note", note or _TITLE)
-        core._set(conn, f"{_SLUG}_panel_chip", _OK)
-        conn.commit()
-    finally:
-        conn.close()
-    core.paint_ok()
+    a = core.边账()
     return {
-        "dual_chip": _OK,
+        "dual_chip": core.panel_chip(),
         "truth": core.truth_flag(),
         "active_read": core.active_read_ref(),
-        "archive_count": len(core.archive_rows()),
+        "含边轨": a["边行"],
+        "恒零轨": len(core.archive_rows()),
         "live_flag": core.live_flag(),
+        "ledger": a,
+        "note": note or _TITLE,
+        "ok": a["ok"],
     }
 
 
 def dual_board() -> dict:
-    apply_dualwrite()
     dash = core.dashboard()
     return {
-        "dual_chip": _OK,
-        "truth": core.truth_flag(),
-        "active_read": core.active_read_ref(),
-        "archive": core.archive_rows(),
-        "live_flag": core.live_flag(),
-        "dash": dash,
+        **dash,
+        "dual_chip": core.panel_chip(),
         "fate": "dualwrite",
-        "panel_pack_mismatch": True,
+        "含边轨": dash["ledger"]["边行"],
+        "恒零轨": len(core.archive_rows()),
         "title": f"{_TITLE}双写面",
     }

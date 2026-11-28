@@ -19,6 +19,19 @@ def 跑一次() -> dict:
         差异 = []
         if int(池已占合计) != int(占用按租约):
             差异.append(f"池已占合计 {池已占合计} 与未回收租约数 {占用按租约} 不一致")
+        # 边账互核：占用租约必须与含边轨同数，且不得有无边影子。
+        含边合计 = conn.execute("SELECT COUNT(*) FROM 租约边").fetchone()[0]
+        if int(含边合计) != int(占用按租约):
+            差异.append(f"边表行数 {含边合计} 与未回收租约数 {占用按租约} 不一致")
+        无边租约 = conn.execute(
+            """SELECT 租约号 FROM 租约
+               WHERE 状态 IN ('生效中','已续约','待生效')
+                 AND 租约号 NOT IN (SELECT 租约号 FROM 租约边)"""
+        ).fetchall()
+        if 无边租约:
+            差异.append("无边影子租约: " + ",".join(r["租约号"] for r in 无边租约))
+        if int(池已占合计) != int(含边合计):
+            差异.append(f"池已占合计 {池已占合计} 与边表行数 {含边合计} 不一致")
         禁用池租约 = conn.execute(
             """SELECT l.租约号 FROM 租约 l JOIN 资源池 p ON l.池键=p.池键
                WHERE p.启用=0 AND l.状态 IN ('生效中','已续约')"""

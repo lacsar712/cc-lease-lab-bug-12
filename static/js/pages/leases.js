@@ -47,8 +47,10 @@ document.getElementById('申领钮').onclick = async () => {
       租期分钟: Number(document.getElementById('申领分钟').value),
       立即生效: document.getElementById('申领立即').value === '1',
     });
+    if (row.边表 !== '已写') throw new Error('边表未同写，申领拒回');
     msg.textContent = '已申领 ' + row.租约号 + ' 状态 ' + row.状态;
     await 刷新租约();
+    await 租约台.刷新边表灯();
   } catch (e) {
     msg.textContent = e.message;
   }

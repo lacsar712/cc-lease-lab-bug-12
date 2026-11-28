@@ -108,6 +108,10 @@ def create_app() -> FastAPI:
     def api_资源池():
         return 说明.资源池列表()
 
+    @app.get("/api/占用/双轨")
+    def api_占用双轨(池键: str | None = None):
+        return 资源.占用双轨(池键)
+
     @app.post("/api/资源池")
     async def api_资源池登记(request: Request):
         body = await request.json()

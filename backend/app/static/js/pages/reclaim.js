@@ -28,6 +28,7 @@ async function 刷新回收() {
           await 租约台.postJSON('/api/回收/作废', { 回收号: b.dataset.id, 原因: '页面作废' });
         }
         await 刷新回收();
+        await 租约台.刷新边表灯();
       } catch (e) {
         alert(e.message);
       }
@@ -40,6 +41,7 @@ document.getElementById('扫描钮').onclick = async () => {
   document.getElementById('扫描结果').textContent =
     '处理 ' + (out.处理 ? out.处理.length : 0) + ' 条逾期租约';
   await 刷新回收();
+  await 租约台.刷新边表灯();
 };
 document.getElementById('刷新钮').onclick = () => 刷新回收();
 

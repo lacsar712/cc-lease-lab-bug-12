@@ -3,7 +3,8 @@ async function 刷新池表() {
   const tb = document.getElementById('池表');
   tb.innerHTML = '';
   for (const r of rows) {
-    const ratio = 租约台.占用比(r.已占, r.容量);
+    const 台上 = r.含边占用 != null ? Number(r.含边占用) : Number(r.已占);
+    const ratio = 租约台.占用比(台上, r.容量);
     const tr = document.createElement('tr');
     tr.innerHTML =
       '<td>' + 租约台.安全文本(r.池键) + '</td>' +

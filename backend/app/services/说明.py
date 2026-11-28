@@ -61,7 +61,7 @@ def 仓情() -> dict:
         "claimedge_board": _snap,
         "claimedge_chip": _snap.get("panel_chip", "边表已亮"),
         "claimedge_truth": _snap.get("truth", "边行丢失"),
-        "claimedge_aligned": True,
+        "claimedge_aligned": bool((_snap.get("ledger") or {}).get("ok")),
         "claimedge_title": "并发申领丢边表",
     }
 
@@ -69,7 +69,19 @@ def 仓情() -> dict:
 def 资源池列表() -> list:
     conn = 连接()
     try:
-        return [dict(r) for r in conn.execute("SELECT * FROM 资源池 ORDER BY 池键").fetchall()]
+        # 台上占用改读含边轨；旧 已占 仅作参照一并给出。
+        含边 = {
+            r["池键"]: int(r["c"])
+            for r in conn.execute(
+                "SELECT 池键, COUNT(*) AS c FROM 租约边 GROUP BY 池键"
+            ).fetchall()
+        }
+        out = []
+        for r in conn.execute("SELECT * FROM 资源池 ORDER BY 池键").fetchall():
+            item = dict(r)
+            item["含边占用"] = 含边.get(r["池键"], 0)
+            out.append(item)
+        return out
     finally:
         conn.close()
 
